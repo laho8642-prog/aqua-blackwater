@@ -3,7 +3,8 @@
 import * as THREE from 'https://unpkg.com/three@0.147.0/build/three.module.js';
 
 /**
- * Sprite 2.5D của cá với shader uốn sóng sin theo uv.x và bộ lọc tách nền trắng an toàn.
+ * Sprite 2.5D của cá với shader uốn sóng sin theo uv.x,
+ * tách nền trắng an toàn và lọc bỏ các mảng rời nhỏ ngoài thân cá.
  * Tầng: src/render/ — Chỉ hiển thị, không tính Save.
  */
 
@@ -50,7 +51,8 @@ const SWIM_BOUNDS = Object.freeze({
 });
 
 /**
- * Chỉ xóa phần nền trắng nối từ 4 mép ảnh (dừng ở viền mực đen để giữ nguyên đốm trắng / viền vây trắng).
+ * 1) Xóa phần nền trắng nối từ 4 mép ảnh (dừng ở viền mực đen để giữ đốm trắng / viền vây trắng).
+ * 2) Chỉ giữ các mảng hình chính (>= 15% diện tích thân cá) để loại sạch bụi nền / dấu góc ảnh rời.
  * @param {HTMLImageElement} img
  * @returns {HTMLCanvasElement | null}
  */
@@ -75,53 +77,103 @@ function buildCleanCanvas(img) {
   }
 
   const d = imgData.data;
-  const cornerIdx = [0, (w - 1) * 4, ((h - 1) * w) * 4, (w * h - 1) * 4];
+  const totalPixels = w * h;
+  const queue = new Int32Array(totalPixels);
+  const cornerIdx = [0, (w - 1) * 4, (h - 1) * w * 4, (totalPixels - 1) * 4];
   const hasOpaqueBg = cornerIdx.some((i) => d[i + 3] > 30);
-  if (!hasOpaqueBg) return canvas;
 
-  const isBgWhite = (idx) => {
-    const r = d[idx];
-    const g = d[idx + 1];
-    const b = d[idx + 2];
-    const maxC = Math.max(r, g, b);
-    const minC = Math.min(r, g, b);
-    return r >= 225 && g >= 225 && b >= 225 && (maxC - minC) <= 28;
-  };
+  if (hasOpaqueBg) {
+    const isBgWhite = (idx) => {
+      const r = d[idx];
+      const g = d[idx + 1];
+      const b = d[idx + 2];
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      return r >= 225 && g >= 225 && b >= 225 && maxC - minC <= 28;
+    };
 
-  const visited = new Uint8Array(w * h);
-  const queue = new Int32Array(w * h);
-  let head = 0;
-  let tail = 0;
+    const visited = new Uint8Array(totalPixels);
+    let head = 0;
+    let tail = 0;
 
-  const pushIfBg = (x, y) => {
-    const p = y * w + x;
-    if (visited[p]) return;
-    const idx = p * 4;
-    if (!isBgWhite(idx)) return;
-    visited[p] = 1;
-    queue[tail++] = p;
-  };
+    const pushIfBg = (x, y) => {
+      const p = y * w + x;
+      if (visited[p]) return;
+      if (!isBgWhite(p * 4)) return;
+      visited[p] = 1;
+      queue[tail++] = p;
+    };
 
-  for (let x = 0; x < w; x++) {
-    pushIfBg(x, 0);
-    pushIfBg(x, h - 1);
+    for (let x = 0; x < w; x++) {
+      pushIfBg(x, 0);
+      pushIfBg(x, h - 1);
+    }
+    for (let y = 0; y < h; y++) {
+      pushIfBg(0, y);
+      pushIfBg(w - 1, y);
+    }
+
+    while (head < tail) {
+      const p = queue[head++];
+      d[p * 4 + 3] = 0;
+
+      const x = p % w;
+      const y = (p - x) / w;
+      if (x > 0) pushIfBg(x - 1, y);
+      if (x < w - 1) pushIfBg(x + 1, y);
+      if (y > 0) pushIfBg(x, y - 1);
+      if (y < h - 1) pushIfBg(x, y + 1);
+    }
   }
-  for (let y = 0; y < h; y++) {
-    pushIfBg(0, y);
-    pushIfBg(w - 1, y);
+
+  // Lọc thành phần liên thông 8 hướng: giữ mảng thân cá chính, xóa mảng rời nhỏ
+  const compId = new Int32Array(totalPixels);
+  /** @type {number[]} */
+  const compSizes = [0];
+  let nextId = 1;
+  let largestSize = 0;
+
+  for (let p = 0; p < totalPixels; p++) {
+    if (d[p * 4 + 3] <= 20 || compId[p] !== 0) continue;
+
+    const id = nextId++;
+    let size = 0;
+    let qHead = 0;
+    let qTail = 0;
+    compId[p] = id;
+    queue[qTail++] = p;
+
+    while (qHead < qTail) {
+      const cur = queue[qHead++];
+      size++;
+      const cx = cur % w;
+      const cy = (cur - cx) / w;
+
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = cy + dy;
+        if (ny < 0 || ny >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = cx + dx;
+          if (nx < 0 || nx >= w) continue;
+          const np = ny * w + nx;
+          if (compId[np] !== 0 || d[np * 4 + 3] <= 20) continue;
+          compId[np] = id;
+          queue[qTail++] = np;
+        }
+      }
+    }
+
+    compSizes.push(size);
+    if (size > largestSize) largestSize = size;
   }
 
-  while (head < tail) {
-    const p = queue[head++];
-    const idx = p * 4;
-    d[idx + 3] = 0;
-
-    const x = p % w;
-    const y = (p - x) / w;
-    if (x > 0) pushIfBg(x - 1, y);
-    if (x < w - 1) pushIfBg(x + 1, y);
-    if (y > 0) pushIfBg(x, y - 1);
-    if (y < h - 1) pushIfBg(x, y + 1);
+  const keepThreshold = largestSize * 0.15;
+  for (let p = 0; p < totalPixels; p++) {
+    const id = compId[p];
+    if (id === 0 || compSizes[id] < keepThreshold) {
+      d[p * 4 + 3] = 0;
+    }
   }
 
   ctx.putImageData(imgData, 0, 0);
@@ -191,7 +243,7 @@ export function createFishSprite25D(scene, speciesData, hooks = {}) {
   mesh.position.set(0, 1.45, 1);
   scene.add(mesh);
 
-  const assetUrl = `${speciesData.sideAsset}?v=3`;
+  const assetUrl = `${speciesData.sideAsset}?v=4`;
   textureLoader.load(
     assetUrl,
     (loadedTex) => {
