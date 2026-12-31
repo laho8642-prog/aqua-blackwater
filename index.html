@@ -1,54 +1,23 @@
-<script type="module">
-  const box = document.createElement('pre');
-  box.style.cssText = 'position:fixed;inset:8px;z-index:99999;background:#111;color:#d9f99d;padding:12px;border:1px solid #555;border-radius:8px;font:11px/1.45 monospace;white-space:pre-wrap;overflow:auto;margin:0;';
-  document.body.appendChild(box);
-  const log = (s) => { box.textContent += s + '\n'; };
-
-  const files = [
-    './src/main.js?v=0.1.6',
-    './src/core/eventBus.js',
-    './src/core/saveRepository.js',
-    './src/data/species.js',
-    './src/data/skills.js',
-    './src/data/bosses.js',
-    './src/data/vfxTemplates.js',
-    './src/domain/saveSchema.js',
-    './src/domain/combatMath.js',
-    './src/domain/battleEngine.js?v=1',
-    './src/render/sceneManager.js?v=3',
-    './src/render/tankScene.js?v=3',
-    './src/render/fishSprite25D.js?v=4',
-    './src/render/imageCleaner.js',
-    './src/render/battleScene.js?v=1',
-    './src/ui/tankHud.js',
-    './src/ui/battleHud.js?v=1',
-    'https://unpkg.com/three@0.147.0/build/three.module.js'
-  ];
-
-  const bad = [];
-  for (const url of files) {
-    try {
-      const r = await fetch(url, { cache: 'no-store' });
-      log(`${r.ok ? 'OK  ' : 'FAIL'} ${r.status} ${url}`);
-      if (!r.ok) bad.push(url);
-    } catch (e) {
-      log(`ERR  NET ${url} -> ${e.message}`);
-      bad.push(url);
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Aqua Blackwater</title>
+  <style>
+    html, body, #app {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #141b13;
     }
-  }
-
-  if (bad.length === 0) {
-    log('\n--- Tat ca deu 200 OK. Thu import main.js ---');
-    try {
-      await import('./src/main.js?v=0.1.6');
-      box.remove();
-    } catch (e) {
-      log('[IMPORT ERR] ' + (e?.stack || e?.message || e));
-      const txt = await (await fetch('./src/main.js?v=0.1.6', { cache: 'no-store' })).text();
-      log('\n--- Cac dong import trong main.js ---');
-      txt.split('\n').filter((l) => l.trim().startsWith('import ')).forEach((l) => log(l));
-    }
-  } else {
-    log(`\n>>> Thieu / loi ${bad.length} file o tren!`);
-  }
-</script>
+  </style>
+  <link rel="stylesheet" href="./src/ui/tokens.css" />
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="./src/main.js?v=0.1.7"></script>
+</body>
+</html>
