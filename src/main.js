@@ -3,9 +3,9 @@
 import { createEventBus } from './core/eventBus.js';
 import { createSaveRepository } from './core/saveRepository.js';
 import { getSpeciesById } from './data/species.js';
-import { createSceneManager } from './render/sceneManager.js';
-import { setupTankScene } from './render/tankScene.js';
-import { createFishSprite25D } from './render/fishSprite25D.js';
+import { createSceneManager } from './render/sceneManager.js?v=3';
+import { setupTankScene } from './render/tankScene.js?v=3';
+import { createFishSprite25D } from './render/fishSprite25D.js?v=3';
 import { createTankHud } from './ui/tankHud.js';
 
 /** @typedef {import('./data/types.js').SaveData} SaveData */
@@ -17,56 +17,45 @@ const saveRepo = createSaveRepository();
 const state = {
   slot: /** @type {SaveSlot} */ ('main'),
   save: saveRepo.loadMain(),
-  sceneMode: 'TANK', // TANK | BATTLE
 };
 
 function boot() {
   const root = document.getElementById('app');
   if (!root) return;
 
-  // 1. Tạo container giao diện
   const shell = document.createElement('main');
   shell.className = 'app-shell';
   root.replaceChildren(shell);
 
-  // 2. Khởi tạo WebGL 2.5D
   const sm = createSceneManager();
   sm.start();
 
   const tankEnv = setupTankScene(sm.scene);
+  /** @type {ReturnType<typeof createFishSprite25D> | null} */
   let activeFishSprite = null;
 
-  function refreshFishSprite(speciesId) {
-    if (activeFishSprite) {
-      activeFishSprite.dispose();
-    }
-    const spData = getSpeciesById(speciesId);
-    if (spData) {
-      activeFishSprite = createFishSprite25D(sm.scene, spData);
-    }
-  }
-
-  // Lấy cá đang hoạt động
   function getActiveFish() {
-    return state.save.roster.find(f => f.uid === state.save.activeTankFishUid) || state.save.roster[0];
+    return (
+      state.save.roster.find((f) => f.uid === state.save.activeTankFishUid) ||
+      state.save.roster[0]
+    );
   }
 
-  // 3. Khởi tạo HUD & Tập lệnh Command
   const commands = {
     feed: () => {
-      tankEnv.spawnFood((Math.random() - 0.5) * 5);
-      hud.updateLog('Đã thả mồi! Cá đang rượt mồi ăn...');
+      tankEnv.spawnFood((Math.random() - 0.5) * 2.2);
+      hud.updateLog('Đã thả mồi! Cá đang bơi lên đớp mồi...');
     },
     tapGlass: () => {
       if (activeFishSprite) {
-        activeFishSprite.setTarget((Math.random() - 0.5) * 2, -1, true);
+        activeFishSprite.setTarget((Math.random() - 0.5) * 1.1, 1.35 + Math.random() * 0.8, true);
         activeFishSprite.flare();
         hud.updateLog('Chạm kính! Cá lao lại tò mò, kè mang gồng vây.');
       }
     },
     switchFish: () => {
       const roster = state.save.roster;
-      const curIdx = roster.findIndex(f => f.uid === state.save.activeTankFishUid);
+      const curIdx = roster.findIndex((f) => f.uid === state.save.activeTankFishUid);
       const nextFish = roster[(curIdx + 1) % roster.length];
       state.save.activeTankFishUid = nextFish.uid;
 
@@ -100,22 +89,39 @@ function boot() {
   const hud = createTankHud(shell, bus, commands);
   shell.appendChild(hud.dom);
 
-  // Vòng lặp cập nhật WebGL
+  /** @param {string} speciesId */
+  function refreshFishSprite(speciesId) {
+    if (activeFishSprite) {
+      activeFishSprite.dispose();
+    }
+    const spData = getSpeciesById(speciesId);
+    if (!spData) return;
+
+    activeFishSprite = createFishSprite25D(sm.scene, spData, {
+      onAssetError: (path) => {
+        hud.updateLog(`Chưa tìm thấy ảnh: ${path} (đang hiện bóng cá tạm)`);
+      },
+    });
+  }
+
   sm.onUpdate((dt) => {
     const time = performance.now() * 0.001;
     tankEnv.update(dt, time);
     if (activeFishSprite) {
       activeFishSprite.update(dt, time, tankEnv.foodItems);
+      const ate = tankEnv.consumeFoodNear(activeFishSprite.getPosition(), 0.9);
+      if (ate) {
+        activeFishSprite.flare();
+        hud.updateLog(`${getActiveFish().nickname} đã đớp gọn mồi!`);
+      }
     }
   });
 
   bus.on('save:updated', (/** @type {SaveData} */ nextSave) => {
     state.save = nextSave;
-    const fish = getActiveFish();
-    hud.render(nextSave, fish, state.slot === 'sandbox');
+    hud.render(nextSave, getActiveFish(), state.slot === 'sandbox');
   });
 
-  // Khởi động con cá đầu tiên
   refreshFishSprite(getActiveFish().speciesId);
   bus.emit('save:updated', state.save);
   hud.updateLog('Chạm nhẹ kính hoặc thả mồi cho cá ăn!');
