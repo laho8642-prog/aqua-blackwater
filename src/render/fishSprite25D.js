@@ -3,164 +3,296 @@
 import * as THREE from 'https://unpkg.com/three@0.147.0/build/three.module.js';
 
 /**
- * Mesh 2.5D của cá với custom shader uốn sóng hình sin tự nhiên.
- * Tầng: src/render/ — Chỉ quản lý hiển thị, không tính Save.
+ * Sprite 2.5D của cá với shader uốn sóng sin theo uv.x và bộ lọc tách nền trắng an toàn.
+ * Tầng: src/render/ — Chỉ hiển thị, không tính Save.
  */
 
 const vertexShader = `
   uniform float uTime;
   uniform float uWaveAmp;
   uniform float uWaveFreq;
-  uniform float uFlipX;
   varying vec2 vUv;
 
   void main() {
     vUv = uv;
     vec3 pos = position;
 
-    // Uốn sóng dọc trục X, yếu ở đầu (X > 0) và mạnh dần về phía đuôi (X < 0)
-    float tailFactor = clamp((0.5 - pos.x) * 1.2, 0.0, 1.0);
-    float wave = sin(uTime * uWaveFreq - pos.x * 3.5) * uWaveAmp * tailFactor;
-    pos.y += wave;
+    // Đầu cá ở bên phải (uv.x = 1.0), đuôi ở bên trái (uv.x = 0.0)
+    float tailWeight = pow(clamp(1.0 - uv.x, 0.0, 1.0), 1.65);
+    float wave = sin(uTime * uWaveFreq - uv.x * 5.2) * uWaveAmp * tailWeight;
+
+    pos.y += wave * 0.35;
+    pos.z += wave * 1.15;
 
     gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
   }
 `;
 
 const fragmentShader = `
+  uniform float uHasTex;
   uniform sampler2D uTexture;
   varying vec2 vUv;
 
   void main() {
+    if (uHasTex < 0.5) discard;
     vec4 texColor = texture2D(uTexture, vUv);
-    if (texColor.a < 0.05) discard;
+    if (texColor.a < 0.08) discard;
     gl_FragColor = texColor;
   }
 `;
 
-export function createFishSprite25D(scene, speciesData) {
-  const textureLoader = new THREE.TextureLoader();
+// Vùng bơi gọn trong khoảng nước mở phía trên thẻ thông tin, chừa lề 2 bên màn dọc
+const SWIM_BOUNDS = Object.freeze({
+  minX: -0.75,
+  maxX: 0.75,
+  minY: 0.55,
+  maxY: 2.65,
+});
 
-  // Tạo vật liệu Shader uốn sóng
+/**
+ * Chỉ xóa phần nền trắng nối từ 4 mép ảnh (dừng ở viền mực đen để giữ nguyên đốm trắng / viền vây trắng).
+ * @param {HTMLImageElement} img
+ * @returns {HTMLCanvasElement | null}
+ */
+function buildCleanCanvas(img) {
+  const maxDim = 512;
+  const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+  const w = Math.max(1, Math.round((img.width || 256) * ratio));
+  const h = Math.max(1, Math.round((img.height || 256) * ratio));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, w, h);
+
+  let imgData;
+  try {
+    imgData = ctx.getImageData(0, 0, w, h);
+  } catch {
+    return canvas;
+  }
+
+  const d = imgData.data;
+  const cornerIdx = [0, (w - 1) * 4, ((h - 1) * w) * 4, (w * h - 1) * 4];
+  const hasOpaqueBg = cornerIdx.some((i) => d[i + 3] > 30);
+  if (!hasOpaqueBg) return canvas;
+
+  const isBgWhite = (idx) => {
+    const r = d[idx];
+    const g = d[idx + 1];
+    const b = d[idx + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    return r >= 225 && g >= 225 && b >= 225 && (maxC - minC) <= 28;
+  };
+
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0;
+  let tail = 0;
+
+  const pushIfBg = (x, y) => {
+    const p = y * w + x;
+    if (visited[p]) return;
+    const idx = p * 4;
+    if (!isBgWhite(idx)) return;
+    visited[p] = 1;
+    queue[tail++] = p;
+  };
+
+  for (let x = 0; x < w; x++) {
+    pushIfBg(x, 0);
+    pushIfBg(x, h - 1);
+  }
+  for (let y = 0; y < h; y++) {
+    pushIfBg(0, y);
+    pushIfBg(w - 1, y);
+  }
+
+  while (head < tail) {
+    const p = queue[head++];
+    const idx = p * 4;
+    d[idx + 3] = 0;
+
+    const x = p % w;
+    const y = (p - x) / w;
+    if (x > 0) pushIfBg(x - 1, y);
+    if (x < w - 1) pushIfBg(x + 1, y);
+    if (y > 0) pushIfBg(x, y - 1);
+    if (y < h - 1) pushIfBg(x, y + 1);
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  return canvas;
+}
+
+/**
+ * Hình bóng cá dự phòng khi thiếu ảnh PNG đúng đường dẫn.
+ * @param {string} hexColor
+ */
+function createFallbackTexture(hexColor) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = hexColor || '#e8532a';
+    ctx.beginPath();
+    ctx.ellipse(142, 128, 72, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(82, 128);
+    ctx.lineTo(38, 100);
+    ctx.lineTo(38, 156);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#1d241b';
+    ctx.beginPath();
+    ctx.arc(192, 122, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.minFilter = THREE.LinearFilter;
+  return tex;
+}
+
+/**
+ * @param {THREE.Scene} scene
+ * @param {import('../data/types.js').FishSpecies} speciesData
+ * @param {{ onAssetError?: (path: string) => void, onAssetLoaded?: (path: string) => void }} [hooks]
+ */
+export function createFishSprite25D(scene, speciesData, hooks = {}) {
+  const textureLoader = new THREE.TextureLoader();
+  let disposed = false;
+  /** @type {THREE.Texture | null} */
+  let currentTexture = null;
+
   const material = new THREE.ShaderMaterial({
     vertexShader,
     fragmentShader,
     uniforms: {
+      uHasTex: { value: 0.0 },
       uTexture: { value: null },
       uTime: { value: 0 },
-      uWaveAmp: { value: speciesData.waveAmp || 0.08 },
-      uWaveFreq: { value: 12.0 },
-      uFlipX: { value: 1.0 },
+      uWaveAmp: { value: speciesData.waveAmp || 0.085 },
+      uWaveFreq: { value: 9.0 },
     },
     transparent: true,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
 
-  // Tải ảnh side profile, nếu lỗi dùng fallback màu cá
+  // Giữ khung vuông 1:1 khớp ảnh gốc, cỡ 2.1 để cá không sát 2 mép màn dọc
+  const size = 2.1 * (speciesData.scale || 1.0);
+  const geometry = new THREE.PlaneGeometry(size, size, 18, 4);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(0, 1.45, 1);
+  scene.add(mesh);
+
+  const assetUrl = `${speciesData.sideAsset}?v=3`;
   textureLoader.load(
-    speciesData.sideAsset,
-    (tex) => {
-      tex.minFilter = THREE.LinearFilter;
-      material.uniforms.uTexture.value = tex;
+    assetUrl,
+    (loadedTex) => {
+      if (disposed) {
+        loadedTex.dispose();
+        return;
+      }
+      const img = /** @type {HTMLImageElement} */ (loadedTex.image);
+      const cleanCanvas = buildCleanCanvas(img);
+      if (cleanCanvas) {
+        const cleanTex = new THREE.CanvasTexture(cleanCanvas);
+        cleanTex.minFilter = THREE.LinearFilter;
+        cleanTex.magFilter = THREE.LinearFilter;
+        loadedTex.dispose();
+        currentTexture = cleanTex;
+      } else {
+        loadedTex.minFilter = THREE.LinearFilter;
+        currentTexture = loadedTex;
+      }
+      material.uniforms.uTexture.value = currentTexture;
+      material.uniforms.uHasTex.value = 1.0;
+      if (hooks.onAssetLoaded) hooks.onAssetLoaded(speciesData.sideAsset);
     },
     undefined,
     () => {
-      // Fallback khi chưa nạp xong ảnh
-      const canvas = document.createElement('canvas');
-      canvas.width = 64; canvas.height = 64;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = speciesData.accentHex || '#e8532a';
-        ctx.fillRect(0, 16, 64, 32);
-      }
-      const tex = new THREE.CanvasTexture(canvas);
-      material.uniforms.uTexture.value = tex;
+      if (disposed) return;
+      currentTexture = createFallbackTexture(speciesData.accentHex);
+      material.uniforms.uTexture.value = currentTexture;
+      material.uniforms.uHasTex.value = 1.0;
+      if (hooks.onAssetError) hooks.onAssetError(speciesData.sideAsset);
     }
   );
 
-  // Tỉ lệ cá lóc thon dài
-  const width = 3.5 * (speciesData.scale || 1.0);
-  const height = 1.3 * (speciesData.scale || 1.0);
-  const geometry = new THREE.PlaneGeometry(width, height, 20, 4);
-
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(0, -1, 1);
-  scene.add(mesh);
-
-  // Trạng thái bơi
-  let targetX = 0;
-  let targetY = -1;
-  let currentSpeed = speciesData.swimSpeed || 1.0;
-  let isChasingFood = false;
+  let targetX = 0.25;
+  let targetY = 1.5;
+  let currentSpeed = (speciesData.swimSpeed || 1.0) * 0.72;
   let isFlaring = false;
   let flareTimer = 0;
 
   function setTarget(x, y, fast = false) {
-    targetX = Math.max(-3.8, Math.min(3.8, x));
-    targetY = Math.max(-3.5, Math.min(2.5, y));
-    currentSpeed = (speciesData.swimSpeed || 1.0) * (fast ? 2.2 : 1.0);
+    targetX = Math.max(SWIM_BOUNDS.minX, Math.min(SWIM_BOUNDS.maxX, x));
+    targetY = Math.max(SWIM_BOUNDS.minY, Math.min(SWIM_BOUNDS.maxY, y));
+    currentSpeed = (speciesData.swimSpeed || 1.0) * (fast ? 1.55 : 0.72);
   }
 
   function flare() {
     isFlaring = true;
-    flareTimer = 1.8;
-    material.uniforms.uWaveFreq.value = 24.0;
-    material.uniforms.uWaveAmp.value = (speciesData.waveAmp || 0.08) * 1.5;
+    flareTimer = 1.6;
+    material.uniforms.uWaveFreq.value = 18.0;
+    material.uniforms.uWaveAmp.value = (speciesData.waveAmp || 0.085) * 1.45;
   }
 
   function update(dt, time, foods) {
     material.uniforms.uTime.value = time;
 
-    // Xử lý nộ/kè mang
     if (isFlaring) {
       flareTimer -= dt;
       if (flareTimer <= 0) {
         isFlaring = false;
-        material.uniforms.uWaveFreq.value = 12.0;
-        material.uniforms.uWaveAmp.value = speciesData.waveAmp || 0.08;
+        material.uniforms.uWaveFreq.value = 9.0;
+        material.uniforms.uWaveAmp.value = speciesData.waveAmp || 0.085;
       }
     }
 
-    // Ưu tiên rượt mồi nếu có thức ăn gần
     if (foods && foods.length > 0 && !isFlaring) {
       let closest = foods[0];
       let minDist = mesh.position.distanceTo(closest.mesh.position);
       for (const f of foods) {
         const d = mesh.position.distanceTo(f.mesh.position);
-        if (d < minDist) { minDist = d; closest = f; }
+        if (d < minDist) {
+          minDist = d;
+          closest = f;
+        }
       }
-      if (minDist < 3.5) {
-        setTarget(closest.mesh.position.x, closest.mesh.position.y, true);
-        isChasingFood = true;
-      }
-    } else {
-      isChasingFood = false;
-      // Tự bơi tuần tra ngẫu nhiên
-      if (Math.abs(mesh.position.x - targetX) < 0.2 && Math.abs(mesh.position.y - targetY) < 0.2) {
-        setTarget((Math.random() - 0.5) * 6.5, -2.5 + Math.random() * 3.5, false);
-      }
+      setTarget(closest.mesh.position.x, closest.mesh.position.y, true);
+    } else if (
+      Math.abs(mesh.position.x - targetX) < 0.14 &&
+      Math.abs(mesh.position.y - targetY) < 0.14
+    ) {
+      setTarget(
+        SWIM_BOUNDS.minX + Math.random() * (SWIM_BOUNDS.maxX - SWIM_BOUNDS.minX),
+        SWIM_BOUNDS.minY + Math.random() * (SWIM_BOUNDS.maxY - SWIM_BOUNDS.minY),
+        false
+      );
     }
 
-    // Di chuyển mượt về target
     const dx = targetX - mesh.position.x;
     const dy = targetY - mesh.position.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
+    const dist = Math.hypot(dx, dy);
 
-    if (dist > 0.05) {
-      const step = currentSpeed * dt;
-      mesh.position.x += (dx / dist) * Math.min(step, dist);
-      mesh.position.y += (dy / dist) * Math.min(step, dist);
+    if (dist > 0.03) {
+      const step = Math.min(currentSpeed * dt, dist);
+      mesh.position.x += (dx / dist) * step;
+      mesh.position.y += (dy / dist) * step;
 
-      // Quay đầu lật ảnh
-      if (dx > 0.05) {
-        mesh.scale.x = 1; // Đầu quay sang phải (+X)
-        material.uniforms.uFlipX.value = 1.0;
-      } else if (dx < -0.05) {
-        mesh.scale.x = -1; // Đầu quay sang trái (-X)
-        material.uniforms.uFlipX.value = -1.0;
-      }
+      if (dx > 0.04) mesh.scale.x = 1;
+      else if (dx < -0.04) mesh.scale.x = -1;
     }
+
+    const pitch = THREE.MathUtils.clamp((dy / Math.max(dist, 0.25)) * 0.22, -0.22, 0.22);
+    mesh.rotation.z = mesh.scale.x >= 0 ? pitch : -pitch;
   }
 
   return {
@@ -170,9 +302,14 @@ export function createFishSprite25D(scene, speciesData) {
     update,
     getPosition: () => mesh.position,
     dispose: () => {
+      disposed = true;
       scene.remove(mesh);
       geometry.dispose();
       material.dispose();
+      if (currentTexture) {
+        currentTexture.dispose();
+        currentTexture = null;
+      }
     },
   };
 }
