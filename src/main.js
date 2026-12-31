@@ -5,7 +5,7 @@ import { createSaveRepository } from './core/saveRepository.js';
 import { getSpeciesById } from './data/species.js';
 import { createSceneManager } from './render/sceneManager.js?v=3';
 import { setupTankScene } from './render/tankScene.js?v=3';
-import { createFishSprite25D } from './render/fishSprite25D.js?v=3';
+import { createFishSprite25D } from './render/fishSprite25D.js?v=4';
 import { createTankHud } from './ui/tankHud.js';
 
 /** @typedef {import('./data/types.js').SaveData} SaveData */
