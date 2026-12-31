@@ -1,0 +1,226 @@
+/* Token thiết kế & khung dọc 390x844 chuẩn docs/ART_BIBLE.md */
+
+:root {
+  /* 60% Nền nước trầm Blackwater */
+  --bg-top: #2b3b2f;
+  --bg-mid: #1d241b;
+  --bg-deep: #0f120e;
+  --bg-tannine: #4a351e;
+
+  /* 30% Hardscape */
+  --wood-dark: #2f2116;
+  --wood-mid: #4a321f;
+  --leaf-dry: #6e4724;
+  --sand: #7c684d;
+
+  /* 10% Điểm nhấn */
+  --accent-fire: #e8532a;
+  --accent-amber: #f2b938;
+  --accent-aqua: #3fb8af;
+  --accent-ok: #68c96b;
+
+  /* Bề mặt HUD kính mờ ấm */
+  --panel-bg: rgba(22, 18, 13, 0.72);
+  --panel-border: rgba(212, 169, 94, 0.35);
+  --text-main: #f3ead8;
+  --text-muted: #b8aa92;
+
+  --radius-md: 14px;
+  --radius-sm: 10px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100dvh;
+  background: var(--bg-deep);
+  color: var(--text-main);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  overflow-x: hidden;
+}
+
+.app-shell {
+  width: 100%;
+  max-width: 390px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding:
+    max(16px, env(safe-area-inset-top))
+    16px
+    max(18px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 226, 176, 0.16), transparent 48%),
+    linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 56%, var(--bg-deep) 100%);
+  border-left: 1px solid rgba(212, 169, 94, 0.12);
+  border-right: 1px solid rgba(212, 169, 94, 0.12);
+}
+
+.stage-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  justify-content: flex-start;
+  padding-top: 8px;
+}
+
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.slot-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(63, 184, 175, 0.18);
+  border: 1px solid rgba(63, 184, 175, 0.5);
+  color: #a8f0e9;
+}
+
+.slot-badge.is-sandbox {
+  background: rgba(232, 83, 42, 0.22);
+  border-color: rgba(232, 83, 42, 0.65);
+  color: #ffbeaa;
+}
+
+.title-block h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+
+.title-block p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.glass-card {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-md);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  padding: 14px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.stat-box {
+  background: rgba(15, 18, 14, 0.52);
+  border: 1px solid rgba(212, 169, 94, 0.2);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+}
+
+.stat-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  margin-top: 4px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--accent-amber);
+}
+
+.roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.roster-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(47, 33, 22, 0.45);
+  border: 1px solid rgba(212, 169, 94, 0.16);
+  font-size: 13px;
+}
+
+.roster-meta {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.status-log {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--accent-ok);
+  min-height: 1.5em;
+}
+
+/* 1/3 dưới màn hình — Thumb Zone */
+.thumb-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+}
+
+.btn {
+  width: 100%;
+  min-height: 46px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--panel-border);
+  background: var(--panel-bg);
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, #f2b938 0%, #c88b1e 100%);
+  color: #1a1208;
+  border-color: rgba(255, 226, 176, 0.55);
+}
+
+.btn-danger {
+  background: rgba(232, 83, 42, 0.2);
+  border-color: rgba(232, 83, 42, 0.55);
+  color: #ffd3c4;
+}
+
+.btn[hidden] {
+  display: none;
+}
+
+.meta-foot {
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
